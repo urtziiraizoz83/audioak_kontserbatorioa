@@ -1,7 +1,11 @@
-/* Lista opcional de números sobre la barra.
-   Para añadir un audio basta con subirlo a la carpeta "audios" como audio-2.mp3
-   y enlazarlo como  ?id=2 . No hace falta tocar este archivo,
-   salvo que quieras poner números en la barra (en segundos). */
+/* NÚMEROS SOBRE LA BARRA (opcional)
+   Solo los audios que aparezcan aquí llevan números. El resto, ninguno.
+
+   Una línea por audio:   "identificador": ["minuto:segundo", ...],
+   Ejemplo para el archivo audio-m1-02.mp3:
+
+   "m1-02": ["0:32", "0:52", "1:04", "1:28"],
+*/
 window.MARCAS = {
-  "1": [32, 52, 64, 88]
+
 };
