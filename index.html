@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Audio</title>
+<style>
+:root{--tinta:#1c2b3a;--suave:#5b6b7b;--papel:#f4f1ea;--hoja:#fff;--azul:#1f5fa8;--onda:#a9bdd2;--rojo:#c23b22;--borde:#d5d0c4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--papel);color:var(--tinta);font:17px/1.4 system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h1{font-size:1.5rem;margin:0}
+#tiempo{font-size:2.8rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+#total{font-size:1.1rem;font-weight:400;color:var(--suave)}
+#pista{position:relative;background:var(--hoja);border:1px solid var(--borde);border-radius:10px;margin:36px 0 6px;height:130px;touch-action:none;cursor:pointer}
+#pista:focus-visible,button:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+canvas{display:block;width:100%;height:100%;border-radius:10px}
+#cursor{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:var(--rojo);pointer-events:none}
+.num{position:absolute;top:-31px;transform:translateX(-50%);width:28px;height:28px;padding:0;min-height:0;border-radius:50%;background:var(--tinta);color:#fff;border:0;font-weight:700;font-size:1rem}
+.num::after{content:"";position:absolute;left:50%;top:28px;height:133px;border-left:2px dashed var(--tinta);opacity:.45;pointer-events:none}
+.bandera{position:absolute;top:0;bottom:0;border-left:3px solid var(--azul);pointer-events:none}
+#escala{display:flex;justify-content:space-between;color:var(--suave);font-size:.9rem;font-variant-numeric:tabular-nums}
+.fila{display:flex;gap:8px;margin:14px 0;justify-content:center;flex-wrap:wrap}
+button{font:inherit;font-weight:600;color:var(--tinta);background:var(--hoja);border:1px solid var(--borde);border-radius:10px;min-height:52px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--azul)}
+.fila button{flex:1 1 64px;max-width:120px}
+.fila #play{flex:2 1 130px;max-width:220px;background:var(--azul);border-color:var(--azul);color:#fff}
+#marcar{display:block;width:100%;background:#e3edf8;border-color:var(--azul);color:#143f70}
+#lista{list-style:none;padding:0;margin:12px 0;display:flex;flex-wrap:wrap;gap:8px}
+#lista li{display:flex}
+#lista button:first-child{border-radius:10px 0 0 10px;font-variant-numeric:tabular-nums;font-size:1.15rem}
+#lista button:last-child{border-radius:0 10px 10px 0;border-left:0;color:var(--suave)}
+#aviso{background:var(--hoja);border-left:5px solid var(--rojo);padding:12px 16px;margin:16px 0}
+.ayuda{color:var(--suave);font-size:.95rem;margin:6px 0}
+[hidden]{display:none!important}
+@media(max-width:480px){#tiempo{font-size:2.2rem}.fila{gap:6px}.fila button{padding:8px 4px;flex-basis:52px}.fila #play{order:-1;flex-basis:100%;max-width:none}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="titulo">Audio</h1><div><span id="tiempo">0:00</span> <span id="total"></span></div></header>
+  <p id="aviso" role="alert" hidden></p>
+  <div id="reproductor" hidden>
+    <div id="pista" tabindex="0" role="slider" aria-label="Posición / Posizioa" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+      <canvas id="onda"></canvas><div id="cursor"></div>
+    </div>
+    <div id="escala"></div>
+    <div class="fila">
+      <button data-salto="-10" aria-label="Atrás 10 segundos">−10 s</button>
+      <button data-salto="-5" aria-label="Atrás 5 segundos">−5 s</button>
+      <button id="play">▶ Play</button>
+      <button data-salto="5" aria-label="Adelante 5 segundos">+5 s</button>
+      <button data-salto="10" aria-label="Adelante 10 segundos">+10 s</button>
+    </div>
+    <button id="marcar">Marcar este momento / Markatu une hau</button>
+    <ul id="lista" aria-label="Marcas / Markak"></ul>
+    <p class="ayuda">Toca una marca para volver a escuchar desde ahí. / Ukitu marka bat handik berriro entzuteko.</p>
+  </div>
+  <audio id="audio" preload="auto"></audio>
+</main>
+<script src="audios.js"></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)}, a=$('audio'), pista=$('pista'), cv=$('onda');
+  var id=new URLSearchParams(location.search).get('id')||'1';
+  if(!/^[\w-]{1,40}$/.test(id)) return error('Enlace no válido. / Esteka okerra.');
+  var url='audios/audio-'+id+'.mp3', clave='marcas-'+id, picos=null, marcas=[], arrastrando=false, lista=false;
+  $('titulo').textContent=document.title='Audio '+id;
+  try{marcas=JSON.parse(sessionStorage.getItem(clave))||[]}catch(e){}
+  if(!Array.isArray(marcas)) marcas=[];
+
+  function error(t){$('aviso').textContent=t;$('aviso').hidden=false}
+  function fmt(s){s=Math.floor(s+0.01);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+  function dur(){return isFinite(a.duration)?a.duration:0}
+  function ir(t){a.currentTime=Math.max(0,Math.min(dur()-0.05,t));pintar()}
+
+  // Se descarga una sola vez: el mismo archivo sirve para sonar y para dibujar la onda.
+  fetch(url).then(function(r){
+    if(!r.ok) throw new Error('no existe');
+    return r.blob();
+  }).then(function(b){
+    a.src=URL.createObjectURL(b);
+    return b.arrayBuffer().then(onda);
+  }).catch(function(){ if(!a.src) a.src=url; });
+
+  a.addEventListener('error',function(){error('No se encuentra este audio. Avisa a tu profesor. / Ez da audio hau aurkitu. Esan irakasleari.')});
+  a.addEventListener('loadedmetadata',function(){
+    if(lista) return; lista=true;
+    $('reproductor').hidden=false; $('total').textContent='/ '+fmt(dur());
+    pista.setAttribute('aria-valuemax',Math.floor(dur()));
+    for(var i=0;i<=4;i++){var s=document.createElement('span');s.textContent=fmt(dur()*i/4);$('escala').appendChild(s)}
+    ((window.MARCAS||{})[id]||[]).forEach(function(t,i){
+      var n=document.createElement('button');n.className='num';n.textContent=i+1;n.style.left=t/dur()*100+'%';
+      n.setAttribute('aria-label','Número '+(i+1));
+      n.addEventListener('pointerdown',function(e){e.stopPropagation()});
+      n.addEventListener('click',function(){ir(t)});pista.appendChild(n);
+    });
+    pintarMarcas(); dibujar(); pintar();
+  });
+
+  function onda(buf){
+    var C=window.OfflineAudioContext||window.webkitOfflineAudioContext, ctx;
+    if(!C) return;
+    try{ctx=new C(1,1,8000)}catch(e){ctx=new C(1,1,44100)}   // 8 kHz: gasta poca memoria
+    return new Promise(function(ok,no){ctx.decodeAudioData(buf,ok,no)}).then(function(b){
+      var d=b.getChannelData(0), n=300, p=[], max=0;
+      for(var i=0;i<n;i++){var s=0,x=Math.floor(i*d.length/n),y=Math.floor((i+1)*d.length/n);
+        for(var j=x;j<y;j++) s+=d[j]*d[j]; s=Math.sqrt(s/Math.max(1,y-x)); p.push(s); if(s>max)max=s}
+      picos=p.map(function(v){return max?v/max:0}); dibujar();
+    }).catch(function(){});
+  }
+  function dibujar(){
+    var r=window.devicePixelRatio||1,w=pista.clientWidth,h=pista.clientHeight; if(!w) return;
+    if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}
+    var c=cv.getContext('2d'); c.setTransform(r,0,0,r,0,0); c.clearRect(0,0,w,h);
+    var n=picos?Math.min(300,Math.floor(w/3)):Math.floor(w/3), hecho=dur()?a.currentTime/dur():0;
+    for(var i=0;i<n;i++){
+      var v=picos?picos[Math.floor(i*picos.length/n)]:0.08, k=Math.max(3,v*(h-20));
+      c.fillStyle=i/n<hecho?'#1f5fa8':'#a9bdd2'; c.fillRect(i*w/n,(h-k)/2,Math.max(1,w/n-1),k);
+    }
+  }
+  function pintar(){
+    var t=a.currentTime; $('tiempo').textContent=fmt(t);
+    $('cursor').style.left=(dur()?t/dur()*100:0)+'%';
+    pista.setAttribute('aria-valuenow',Math.floor(t)); pista.setAttribute('aria-valuetext',fmt(t)); dibujar();
+  }
+  function bucle(){pintar(); if(!a.paused) requestAnimationFrame(bucle)}
+  function estado(){$('play').textContent=a.paused?'▶ Play':'❚❚ Pausa'; bucle()}
+  a.addEventListener('play',estado); a.addEventListener('pause',estado); a.addEventListener('seeked',pintar);
+  function alternar(){ if(a.paused){var p=a.play(); if(p) p.catch(function(){})} else a.pause() }
+  $('play').addEventListener('click',alternar);
+  document.querySelectorAll('[data-salto]').forEach(function(b){b.addEventListener('click',function(){ir(a.currentTime+Number(b.dataset.salto))})});
+
+  function desde(e){var r=pista.getBoundingClientRect(); ir((e.clientX-r.left)/r.width*dur())}
+  pista.addEventListener('pointerdown',function(e){arrastrando=true;pista.setPointerCapture(e.pointerId);desde(e)});
+  pista.addEventListener('pointermove',function(e){if(arrastrando)desde(e)});
+  ['pointerup','pointercancel'].forEach(function(n){pista.addEventListener(n,function(){arrastrando=false})});
+  pista.addEventListener('keydown',function(e){
+    if(e.target!==pista) return;
+    if(e.key==='ArrowLeft') ir(a.currentTime-1); else if(e.key==='ArrowRight') ir(a.currentTime+1);
+    else if(e.key===' ') alternar(); else return; e.preventDefault();
+  });
+
+  function pintarMarcas(){
+    marcas.sort(function(x,y){return x-y}); $('lista').textContent='';
+    pista.querySelectorAll('.bandera').forEach(function(b){b.remove()});
+    marcas.forEach(function(t){
+      var li=document.createElement('li'),b=document.createElement('button'),x=document.createElement('button'),f=document.createElement('div');
+      b.textContent='▶ '+fmt(t); b.addEventListener('click',function(){ir(t);if(a.paused)alternar()});
+      x.textContent='✕'; x.setAttribute('aria-label','Borrar marca '+fmt(t));
+      x.addEventListener('click',function(){marcas=marcas.filter(function(m){return m!==t});pintarMarcas()});
+      li.append(b,x); $('lista').appendChild(li);
+      f.className='bandera'; f.style.left=t/dur()*100+'%'; pista.appendChild(f);
+    });
+    try{sessionStorage.setItem(clave,JSON.stringify(marcas))}catch(e){}
+  }
+  $('marcar').addEventListener('click',function(){
+    var t=Math.floor(a.currentTime+0.01); if(marcas.indexOf(t)<0){marcas.push(t);pintarMarcas()}
+  });
+  window.addEventListener('resize',dibujar);
+})();
+</script>
+</body>
+</html>
